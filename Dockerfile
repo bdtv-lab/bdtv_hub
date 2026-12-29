@@ -1,19 +1,9 @@
 # syntax=docker/dockerfile:1
 
 # ---- builder ----
+# BuildKit 原生支持 HTTP_PROXY / HTTPS_PROXY / NO_PROXY（及小写）预定义构建参数，
+# 会自动透传至所有阶段的 RUN 且不写入最终镜像 ENV、不破坏构建缓存
 FROM rust:1-slim-bookworm AS builder
-
-ARG HTTP_PROXY
-ARG HTTPS_PROXY
-ARG ALL_PROXY
-
-ENV HTTP_PROXY=${HTTP_PROXY}
-ENV HTTPS_PROXY=${HTTPS_PROXY}
-ENV ALL_PROXY=${ALL_PROXY}
-
-ENV http_proxy=${HTTP_PROXY}
-ENV https_proxy=${HTTPS_PROXY}
-ENV all_proxy=${ALL_PROXY}
 
 WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
