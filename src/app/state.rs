@@ -39,6 +39,8 @@ pub struct State {
     last_reported_count: AtomicUsize,
     /// 运行时调试开关：是否打印 OneBot 原始 JSON
     qq_dump: AtomicBool,
+    /// 运行时调试开关：是否允许向 QQ 发送出站消息（不写入配置）
+    qq_send: AtomicBool,
 }
 
 impl State {
@@ -52,6 +54,7 @@ impl State {
             event_to_client_tx: broadcast::Sender::new(100),
             last_reported_count: AtomicUsize::new(0),
             qq_dump: AtomicBool::new(false),
+            qq_send: AtomicBool::new(true),
         }
     }
 
@@ -61,6 +64,14 @@ impl State {
 
     pub fn set_qq_dump(&self, enabled: bool) {
         self.qq_dump.store(enabled, Ordering::Relaxed);
+    }
+
+    pub fn is_qq_send_enabled(&self) -> bool {
+        self.qq_send.load(Ordering::Relaxed)
+    }
+
+    pub fn set_qq_send(&self, enabled: bool) {
+        self.qq_send.store(enabled, Ordering::Relaxed);
     }
 
     pub async fn update_whitelist(&self, server_slug: &str, players: Vec<Player>) {

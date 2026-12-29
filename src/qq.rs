@@ -87,6 +87,10 @@ pub async fn qq_connector(
             _ = token.cancelled() => break,
             event = event_to_qq_rx.recv() => {
                 let Some(event) = event else { break };
+                if !state.is_qq_send_enabled() {
+                    debug!("qq send disabled, skipping outbound event: {:?}", event);
+                    continue;
+                }
                 handle_event_to_qq(&client, &cache, group_id, event).await;
             }
         }
