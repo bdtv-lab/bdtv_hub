@@ -21,6 +21,7 @@ use crate::{
 struct ServerState {
     app: Arc<app::State>,
     cfg: Arc<NodeConfig>,
+    token: CancellationToken,
 }
 
 /// 启动 HTTP 服务器
@@ -36,6 +37,7 @@ pub async fn http_server(config: AppConfig, state: Arc<app::State>, token: Cance
         .with_state(ServerState {
             app: state,
             cfg: Arc::new(config.node),
+            token: token.clone(),
         });
 
     // 绑定 TCP 监听器
@@ -48,7 +50,9 @@ pub async fn http_server(config: AppConfig, state: Arc<app::State>, token: Cance
         }
     };
 
-    info!("listening on http://{}", listener.local_addr().unwrap());
+    if let Ok(local_addr) = listener.local_addr() {
+        info!("listening on http://{}", local_addr);
+    }
 
     // 启动 HTTP 服务器
     if let Err(e) = axum::serve(listener, app)

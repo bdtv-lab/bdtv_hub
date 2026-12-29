@@ -1,6 +1,3 @@
-use std::sync::Arc;
-
-use anyhow::Result;
 use serde::Deserialize;
 
 use crate::{
@@ -18,27 +15,24 @@ pub struct PlayerChat {
     pub content: String,
 }
 
-pub(super) async fn received_player_chat(
-    state: Arc<app::State>,
-    payload: PlayerChat,
-) -> Result<()> {
-    //向 QQ 群发送消息
-    let payload_for_qq = payload.clone();
-    state.try_send_event_to_qq(EventToQQ::PlayerSentChat(
-        payload_for_qq.player,
-        payload_for_qq.content,
-    ));
+pub(super) fn received_player_chat(state: &app::State, payload: PlayerChat) {
+    let PlayerChat {
+        player,
+        server,
+        content,
+    } = payload;
+
+    // 向 QQ 群发送消息
+    state.try_send_event_to_qq(EventToQQ::PlayerSentChat(player.clone(), content.clone()));
 
     // 向其他 MC 服务器发送消息
-    let payload_for_client = payload.clone();
+    let source_slug = server.slug.clone();
     state.send_event_to_client(
         EventToClient::ClientSentMsg(ClientSentMsg {
-            source: payload_for_client.server,
-            sender: payload_for_client.player,
-            message: payload_for_client.content,
+            source: server,
+            sender: player,
+            message: content,
         }),
-        Audience::Except(payload.server.slug),
+        Audience::Except(source_slug),
     );
-
-    Ok(())
 }

@@ -9,8 +9,8 @@ pub(super) async fn get_servers(
 ) -> Json<HashMap<String, Server>> {
     let server_map = state.online_servers.lock().await;
     let servers = server_map
-        .keys()
-        .map(|server| (server.slug.clone(), server.clone()))
+        .iter()
+        .map(|(slug, (server, _))| (slug.clone(), server.clone()))
         .collect();
     Json(servers)
 }

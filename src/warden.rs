@@ -1,6 +1,6 @@
 use std::{sync::Arc, time::Duration};
 
-use tokio::time;
+use tokio::time::{self, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
 
 use crate::{app, config::AppConfig};
@@ -8,6 +8,7 @@ use crate::{app, config::AppConfig};
 pub async fn warden(config: AppConfig, state: Arc<app::State>, token: CancellationToken) {
     // 创建定时器
     let mut ticker = time::interval(Duration::from_secs(config.check.interval));
+    ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
     // 第一次 tick 立即触发
     // 也就是跳过第一次的触发逻辑
     ticker.tick().await;

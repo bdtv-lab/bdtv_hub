@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use serde::Deserialize;
 
 use crate::{
@@ -13,13 +11,9 @@ pub struct HeartBeat {
     pub players: Vec<Player>,
 }
 
-pub(super) async fn beat(state: Arc<app::State>, payload: HeartBeat) {
-    let players = payload.players;
-    let server = payload.server;
+pub(super) async fn beat(state: &app::State, payload: HeartBeat) {
+    let HeartBeat { server, players } = payload;
 
     state.mark_server_as_online(&server).await;
-
-    for player in players {
-        state.mark_player_as_online(&server, &player).await;
-    }
+    state.mark_players_as_online(&server, &players).await;
 }

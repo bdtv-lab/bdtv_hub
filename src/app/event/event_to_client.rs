@@ -1,3 +1,4 @@
+use kyori_component_json::Component;
 use serde::Serialize;
 
 use crate::types::{Player, Server};
@@ -8,8 +9,11 @@ pub struct GroupMemberSentMsg {
     pub sender_id: i64,
     /// 发送者昵称
     pub sender_nickname: String,
-    /// 消息（未处理）
+    /// 纯文本摘要（向下兼容旧版节点）
     pub message: String,
+    /// Minecraft 1.21.5+ 富文本组件
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub component: Option<Component>,
 }
 
 #[derive(Serialize, Debug, Clone)]

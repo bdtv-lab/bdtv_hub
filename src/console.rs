@@ -1,4 +1,5 @@
 mod list;
+mod qq;
 mod say;
 
 use std::sync::Arc;
@@ -27,6 +28,7 @@ pub async fn console(state: Arc<app::State>, token: CancellationToken) {
             }),
         )
         .commands(list::register)
+        .commands(qq::register)
         .commands(say::register)
         .build(state);
 

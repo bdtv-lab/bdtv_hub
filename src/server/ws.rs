@@ -3,7 +3,6 @@ mod heartbeat;
 
 use std::sync::Arc;
 
-use anyhow::Result;
 use axum::{
     extract::{
         Query, State,
@@ -13,13 +12,21 @@ use axum::{
 };
 use serde::Deserialize;
 use tokio::sync::broadcast;
+use tokio_util::sync::CancellationToken;
 use tracing::{debug, error, info, trace, warn};
 
 use crate::{
-    app::{self},
+    app,
     config::node::NodeConfig,
     server::ws::{chat::PlayerChat, heartbeat::HeartBeat},
+    types::{Player, Server},
 };
+
+#[derive(Deserialize, Debug, Clone)]
+pub struct WhitelistSync {
+    pub server: Server,
+    pub players: Vec<Player>,
+}
 
 #[derive(Deserialize, Debug, Clone)]
 #[serde(rename_all = "snake_case")]
@@ -28,6 +35,7 @@ use crate::{
 pub enum EventFromClient {
     Heartbeat(HeartBeat),
     PlayerChat(PlayerChat),
+    WhitelistSync(WhitelistSync),
 }
 
 #[derive(Debug, Deserialize)]
@@ -40,14 +48,16 @@ pub(super) async fn ws_connect(
     Query(params): Query<WsParams>,
     State(state): State<Arc<app::State>>,
     State(cfg): State<Arc<NodeConfig>>,
+    State(token): State<CancellationToken>,
 ) -> Response {
-    ws.on_upgrade(move |socket| handle_socket(socket, state, cfg, params.slug))
+    ws.on_upgrade(move |socket| handle_socket(socket, state, cfg, token, params.slug))
 }
 
 async fn handle_socket(
     mut socket: WebSocket,
     state: Arc<app::State>,
     cfg: Arc<NodeConfig>,
+    token: CancellationToken,
     server_slug: String,
 ) {
     debug!("websocket upgraded with client: {}", server_slug);
@@ -56,16 +66,28 @@ async fn handle_socket(
 
     loop {
         tokio::select! {
+            // 服务端停机时主动关闭 WebSocket，避免 axum 优雅关闭卡住
+            _ = token.cancelled() => {
+                let _ = socket.send(Message::Close(None)).await;
+                break;
+            }
+
             // ws 接收端
             // 接受来自 ws 客户端的事件
             msg = socket.recv() => {
-                let Some(Ok(msg)) = msg else { break };
+                let Some(msg) = msg else { break };
+                let msg = match msg {
+                    Ok(msg) => msg,
+                    Err(e) => {
+                        debug!("websocket receive error from client({}): {}", server_slug, e);
+                        break;
+                    }
+                };
                 match msg {
                     Message::Text(text) => {
-                        if let Ok(event) = serde_json::from_str::<EventFromClient>(&text)
-                            && let Err(e) = handle_event_from_client(event, Arc::clone(&state), Arc::clone(&cfg)).await
-                        {
-                            error!("error when handling event from client({}): {}", server_slug, e);
+                        match serde_json::from_str::<EventFromClient>(&text) {
+                            Ok(event) => handle_event_from_client(event, &state, &cfg).await,
+                            Err(e) => warn!("invalid event from client({}): {}", server_slug, e),
                         }
                     }
                     Message::Close(_) => break,
@@ -85,30 +107,35 @@ async fn handle_socket(
                         }
 
                         // 尝试序列化并发送事件
-                        let event = event_wrapper.event;
-                        if let Err(e) = async || -> Result<()> {
-                            let serded_event = serde_json::to_string(&event)?;
-                            socket.send(Message::Text(serded_event.into())).await?;
+                        let serded_event = match serde_json::to_string(&event_wrapper.event) {
+                            Ok(s) => s,
+                            Err(e) => {
+                                error!("can not serialize event for client({}): {}", server_slug, e);
+                                continue;
+                            }
+                        };
 
-                            Ok(())
-                        }().await  {
-                            error!("can not send to client({}): {}", server_slug, e)
+                        if let Err(e) = socket.send(Message::Text(serded_event.into())).await {
+                            debug!("can not send to client({}): {}, closing socket", server_slug, e);
+                            break;
                         }
                     }
-                    Err(broadcast::error::RecvError::Lagged(n)) => warn!("MC ws client lagged, dropped {n} events"),
+                    Err(broadcast::error::RecvError::Lagged(n)) => warn!("MC ws client({}) lagged, dropped {n} events", server_slug),
                     Err(broadcast::error::RecvError::Closed) => break,
                 }
             }
         }
     }
+
+    debug!("websocket disconnected from client: {}", server_slug);
 }
 
 /// 处理来自 MC 服务器的事件
 async fn handle_event_from_client(
     event: EventFromClient,
-    state: Arc<app::State>,
-    cfg: Arc<NodeConfig>,
-) -> Result<()> {
+    state: &app::State,
+    cfg: &NodeConfig,
+) {
     match event {
         // 心跳事件
         EventFromClient::Heartbeat(heart_beat) => {
@@ -117,7 +144,7 @@ async fn handle_event_from_client(
                 heart_beat.server.slug,
                 heart_beat.players.len()
             );
-            heartbeat::beat(state, heart_beat).await
+            heartbeat::beat(state, heart_beat).await;
         }
 
         // 玩家聊天事件
@@ -136,10 +163,18 @@ async fn handle_event_from_client(
             {
                 debug!("ignored chat \"{}\" by regex pattern(s)", chat.content)
             } else {
-                chat::received_player_chat(state, chat).await?
+                chat::received_player_chat(state, chat);
             }
         }
-    }
 
-    Ok(())
+        // 白名单同步事件
+        EventFromClient::WhitelistSync(sync) => {
+            debug!(
+                "whitelist synced from server {} ({} players)",
+                sync.server.slug,
+                sync.players.len()
+            );
+            state.update_whitelist(&sync.server.slug, sync.players).await;
+        }
+    }
 }

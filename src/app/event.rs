@@ -2,7 +2,7 @@ pub mod event_to_client;
 
 use serde::Serialize;
 use tokio::sync::broadcast;
-use tracing::error;
+use tracing::debug;
 
 use crate::{
     app::{
@@ -79,7 +79,7 @@ impl State {
             .event_to_client_tx
             .send(EventToClientWrapper { event, audience })
         {
-            error!("can not send event to client: {}", e);
+            debug!("no connected client to receive event: {}", e);
         }
     }
 }

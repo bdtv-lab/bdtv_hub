@@ -19,17 +19,22 @@ pub use state::State;
 pub struct App {
     state: Arc<State>,
     token: CancellationToken,
-    rx: mpsc::Receiver<EventToQQ>,
+    rx: Option<mpsc::Receiver<EventToQQ>>,
     config: AppConfig,
 }
 
 impl App {
     pub fn new(config: AppConfig) -> Self {
-        // 初始化 QQ 通信通道
-        let (tx, rx) = mpsc::channel(100);
+        // 仅在配置 QQ 时初始化 QQ 通信通道，避免未配置时持续报 channel closed
+        let (tx, rx) = if config.qq.is_some() {
+            let (tx, rx) = mpsc::channel(100);
+            (Some(tx), Some(rx))
+        } else {
+            (None, None)
+        };
 
         // 初始化应用状态
-        let state = Arc::new(State::new(tx.clone()));
+        let state = Arc::new(State::new(tx));
 
         // 创建取消 token
         let token = CancellationToken::new();
@@ -57,16 +62,13 @@ impl App {
         // 启动控制台
         tasks.spawn(console(Arc::clone(&state), token.clone()));
         // 如果配置了 qq，启动 qq 消息发送
-        match config.qq.clone() {
-            Some(qq_config) => {
-                tasks.spawn(qq_connector(
-                    qq_config,
-                    Arc::clone(&state),
-                    rx,
-                    token.clone(),
-                ));
-            }
-            None => drop(rx),
+        if let (Some(qq_config), Some(rx)) = (config.qq.clone(), rx) {
+            tasks.spawn(qq_connector(
+                qq_config,
+                Arc::clone(&state),
+                rx,
+                token.clone(),
+            ));
         }
         // 启动 http 服务器
         tasks.spawn(http_server(
